@@ -3,185 +3,232 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Amigo Secreto · Ver resultado</title>
+  <title>Amigo Secreto · Resultado</title>
   <style>
     body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.35}
-    .card{border:1px solid #ddd;border-radius:12px;padding:14px;margin-top:14px}
+    h1{margin:0 0 8px;font-size:44px;letter-spacing:-.02em}
+    .small{font-size:12px;color:#555}
+    .muted{opacity:.9}
+    .card{border:1px solid #ddd;border-radius:14px;padding:16px;margin-top:14px;background:#fff}
+    .hero{padding:18px;border-radius:16px;border:1px solid #e6e6e6;background:linear-gradient(180deg,#fafafa, #ffffff)}
+    .label{font-size:13px;color:#555;margin-top:10px}
+    .who{font-size:34px;font-weight:900;letter-spacing:-.02em;margin:4px 0 2px}
+    .target{font-size:44px;font-weight:950;letter-spacing:-.02em;margin:4px 0 8px}
+    .pill{display:inline-flex;gap:8px;align-items:center;border:1px solid #e4e4e4;border-radius:999px;padding:6px 10px;font-size:12px;color:#444;background:#fff}
+    .ok{color:#0a7a2f}
+    .bad{color:#b00020}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+
+    details{border:1px dashed #ddd;border-radius:14px;padding:12px;margin-top:14px}
+    summary{cursor:pointer;font-weight:700}
     input,button{font:inherit}
     input{padding:10px;border-radius:10px;border:1px solid #bbb;width:100%}
     button{padding:10px 14px;border-radius:10px;border:1px solid #bbb;background:#fff;cursor:pointer}
     button:hover{background:#f6f6f6}
-    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
-    .small{font-size:12px;color:#555}
-    .bad{color:#b00020}
-    .ok{color:#0a7a2f}
-    .big{font-size:28px;font-weight:800}
-    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
-    .muted{opacity:.9}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+    .footer-note{margin-top:10px}
   </style>
 </head>
 <body>
   <h1>Amigo Secreto</h1>
-
-  <p class="small muted" id="hint">
-    Si entraste con tu link personal, esto debería abrirse al tiro.
-    Si no, puedes usar tu <b>Nombre + PIN</b>.
+  <p class="small muted" id="topHint">
+    Si abriste tu link personal, deberías ver el resultado al tiro 🙂
   </p>
 
-  <!-- Resultado -->
-  <div class="card" id="out" style="display:none">
-    <div class="small">Tu Amigo Secreto es:</div>
-    <div class="big" id="receiver"></div>
-    <p class="small">No lo cuentes po 😄</p>
+  <!-- Resultado principal -->
+  <div class="card hero" id="mainCard" style="display:none">
+    <div class="pill" id="loadedPill">⏳ Cargando sorteo…</div>
+
+    <div class="label">Eres:</div>
+    <div class="who" id="giverName">—</div>
+
+    <div class="label">Te tocó:</div>
+    <div class="target" id="receiverName">—</div>
+
+    <div class="small muted">No lo cuentes po 😄</div>
   </div>
 
-  <!-- Fallback (solo si falla token) -->
-  <div class="card" id="loginCard" style="display:none">
-    <h3>Entrar (plan B)</h3>
+  <!-- Estado/errores -->
+  <div class="card" id="statusCard" style="display:none">
+    <div id="statusMsg" class="small"></div>
+  </div>
+
+  <!-- Modo emergencia: solo si falla token/no hay token -->
+  <details id="emergencyBox" style="display:none">
+    <summary>Modo emergencia (si tu link no funciona)</summary>
+    <div class="small muted footer-note">
+      Ingresa tu <b>Nombre</b> y <b>PIN</b> (4 dígitos). Esto usa el mismo sorteo cargado desde el JSON.
+    </div>
+
     <div class="row">
       <div>
-        <label class="small">Tu nombre</label>
+        <div class="small">Tu nombre</div>
         <input id="name" placeholder="Ej: Sebastián" />
       </div>
       <div>
-        <label class="small">PIN (4 dígitos)</label>
+        <div class="small">PIN (4 dígitos)</div>
         <input id="pin" placeholder="Ej: 1234" inputmode="numeric" />
       </div>
     </div>
 
     <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <button id="check">Ver a quién me tocó</button>
-      <span id="status" class="small"></span>
+      <span id="loginStatus" class="small"></span>
     </div>
 
     <div class="small" id="loadedInfo" style="margin-top:10px;"></div>
-  </div>
+  </details>
 
 <script>
-/**
- * Config:
- * - Sube este JSON al MISMO directorio que reveal.html
- * - Nombre: amigo-secreto-draw.json
- *   (incluye tokenMap y byName) :contentReference[oaicite:1]{index=1}
- */
-const DRAW_URL = "./amigo-secreto-draw.json";
+  // JSON al lado de reveal.html
+  const DRAW_URL = "./amigo-secreto-draw.json";
 
-function normalizeName(s){
-  return (s||"").trim().replace(/\s+/g,' ');
-}
-function getTokenFromHash(){
-  const hash = (location.hash || "").replace(/^#/,'');
-  const params = new URLSearchParams(hash);
-  return params.get("token");
-}
-
-const elReceiver = document.getElementById('receiver');
-const elOut = document.getElementById('out');
-
-const elLogin = document.getElementById('loginCard');
-const elName = document.getElementById('name');
-const elPin = document.getElementById('pin');
-const elStatus = document.getElementById('status');
-const elLoadedInfo = document.getElementById('loadedInfo');
-
-function showStatus(msg, ok=false){
-  elStatus.textContent = msg;
-  elStatus.className = "small " + (ok ? "ok" : "bad");
-}
-
-function showReceiver(receiver){
-  elReceiver.textContent = receiver;
-  elOut.style.display = "block";
-  elLogin.style.display = "none";
-}
-
-function showLogin(msg, ok=false){
-  elOut.style.display = "none";
-  elLogin.style.display = "block";
-  if(msg) showStatus(msg, ok);
-}
-
-async function loadDraw(){
-  const res = await fetch(DRAW_URL, { cache: "no-store" });
-  if(!res.ok){
-    throw new Error(`No pude cargar ${DRAW_URL} (HTTP ${res.status}). ¿Está subido junto a reveal.html?`);
+  function normalizeName(s){
+    return (s||"").trim().replace(/\s+/g,' ');
   }
-  return await res.json();
-}
+  function getTokenFromHash(){
+    const hash = (location.hash || "").replace(/^#/,'');
+    const params = new URLSearchParams(hash);
+    return params.get("token");
+  }
 
-function revealByToken(draw, token){
-  return draw?.tokenMap?.[token] || null;
-}
+  const elMain = document.getElementById("mainCard");
+  const elStatusCard = document.getElementById("statusCard");
+  const elStatusMsg = document.getElementById("statusMsg");
+  const elLoadedPill = document.getElementById("loadedPill");
+  const elGiver = document.getElementById("giverName");
+  const elReceiver = document.getElementById("receiverName");
 
-function revealByNamePin(draw, name, pin){
-  const info = draw?.byName?.[name];
-  if(!info) return null;
-  if(String(info.pin) !== String(pin)) return null;
-  return info.receiver || null;
-}
+  const elEmergency = document.getElementById("emergencyBox");
+  const elName = document.getElementById("name");
+  const elPin = document.getElementById("pin");
+  const elLoginStatus = document.getElementById("loginStatus");
+  const elLoadedInfo = document.getElementById("loadedInfo");
 
-let DRAW = null;
+  function showStatus(msg, ok=false){
+    elStatusCard.style.display = "block";
+    elStatusMsg.textContent = msg;
+    elStatusMsg.className = "small " + (ok ? "ok" : "bad");
+  }
 
-async function init(){
-  try{
-    DRAW = await loadDraw();
+  function showEmergency(msg){
+    elEmergency.style.display = "block";
+    if(msg){
+      elLoginStatus.textContent = msg;
+      elLoginStatus.className = "small bad";
+    }
+  }
 
-    // info para fallback (plan B)
-    const createdAt = DRAW?.createdAt ? new Date(DRAW.createdAt).toLocaleString("es-CL") : "(sin fecha)";
-    const n = Array.isArray(DRAW?.participants) ? DRAW.participants.length : "?";
-    elLoadedInfo.innerHTML =
-      `✅ Sorteo cargado (<span class="mono">${n}</span> participantes) · generado: <span class="mono">${createdAt}</span>`;
-    elLoadedInfo.className = "small ok";
+  async function loadDraw(){
+    const res = await fetch(DRAW_URL, { cache: "no-store" });
+    if(!res.ok){
+      throw new Error(`No pude cargar ${DRAW_URL} (HTTP ${res.status}). ¿Está subido junto a reveal.html?`);
+    }
+    return await res.json();
+  }
 
-    // Intento automático por token (cero fricción)
-    const token = getTokenFromHash();
-    if(token){
-      const receiver = revealByToken(DRAW, token);
-      if(receiver){
-        showReceiver(receiver);
-        return; // listo, no mostramos formulario
+  // Busca el "giver" (nombre) por token, recorriendo byName
+  function findGiverByToken(draw, token){
+    const byName = draw?.byName || {};
+    for(const [name, info] of Object.entries(byName)){
+      if(info?.token === token) return name;
+    }
+    return null;
+  }
+
+  function revealByToken(draw, token){
+    // receiver por tokenMap
+    const receiver = draw?.tokenMap?.[token] || null;
+    if(!receiver) return null;
+    const giver = findGiverByToken(draw, token) || "(desconocido)";
+    return { giver, receiver };
+  }
+
+  function revealByNamePin(draw, name, pin){
+    const info = draw?.byName?.[name];
+    if(!info) return null;
+    if(String(info.pin) !== String(pin)) return null;
+    return { giver: name, receiver: info.receiver || null };
+  }
+
+  function renderResult(giver, receiver, createdAt){
+    elMain.style.display = "block";
+    elGiver.textContent = giver;
+    elReceiver.textContent = receiver;
+
+    const prettyDate = createdAt ? new Date(createdAt).toLocaleString("es-CL") : "(sin fecha)";
+    elLoadedPill.textContent = `✅ Sorteo cargado · generado: ${prettyDate}`;
+    elLoadedPill.className = "pill ok";
+  }
+
+  let DRAW = null;
+
+  async function init(){
+    try{
+      DRAW = await loadDraw();
+
+      // Info para modo emergencia
+      const createdAt = DRAW?.createdAt || null;
+      const n = Array.isArray(DRAW?.participants) ? DRAW.participants.length : "?";
+      elLoadedInfo.innerHTML =
+        `✅ Sorteo cargado (<span class="mono">${n}</span> participantes) · generado: <span class="mono">${createdAt ? new Date(createdAt).toLocaleString("es-CL") : "(sin fecha)"}</span>`;
+      elLoadedInfo.className = "small ok";
+
+      const token = getTokenFromHash();
+
+      if(token){
+        const result = revealByToken(DRAW, token);
+        if(result){
+          // Resultado directo (sin login)
+          renderResult(result.giver, result.receiver, DRAW?.createdAt);
+          return;
+        }
+        // Token venía pero no calza
+        showStatus("Este link no parece válido (token desconocido). Usa el modo emergencia con tu Nombre + PIN.", false);
+        showEmergency("Link inválido. Ingresa con Nombre + PIN.");
+        return;
       }
-      // token venía pero no calzó
-      showLogin("Este link no parece válido (token desconocido). Prueba con Nombre + PIN.", false);
+
+      // Sin token: no mostramos resultado, solo emergencia
+      showStatus("Este link no trae token. Pídele al admin tu link personal, o usa el modo emergencia con tu Nombre + PIN.", false);
+      showEmergency();
+    }catch(err){
+      DRAW = null;
+      showStatus("No se pudo cargar el sorteo. " + (err?.message || String(err)), false);
+      showEmergency("Falta el archivo del sorteo (JSON). Avísale al admin.");
+    }
+  }
+
+  document.getElementById("check").addEventListener("click", () => {
+    if(!DRAW){
+      elLoginStatus.textContent = "No está cargado el sorteo (falta el JSON).";
+      elLoginStatus.className = "small bad";
       return;
     }
 
-    // Si no hay token, mostramos el plan B directamente
-    showLogin("No venía token en el link. Entra con Nombre + PIN.", false);
-  }catch(err){
-    DRAW = null;
-    // Si no carga JSON, mostramos login igual, pero avisando que no se puede validar
-    // (sin JSON, tampoco podremos revelar realmente)
-    showLogin("No se pudo cargar el sorteo (JSON faltante). Avísale al admin.", false);
-    elLoadedInfo.textContent = "❌ " + (err?.message || String(err));
-    elLoadedInfo.className = "small bad";
-  }
-}
+    const name = normalizeName(elName.value);
+    const pin = (elPin.value || "").trim();
 
-document.getElementById('check').addEventListener('click', () => {
-  if(!DRAW){
-    showStatus("No está cargado el sorteo (falta el JSON). Avísale al admin.", false);
-    return;
-  }
+    if(!name || !pin){
+      elLoginStatus.textContent = "Completa tu nombre y PIN.";
+      elLoginStatus.className = "small bad";
+      return;
+    }
 
-  const name = normalizeName(elName.value);
-  const pin = (elPin.value||"").trim();
+    const result = revealByNamePin(DRAW, name, pin);
+    if(!result || !result.receiver){
+      elLoginStatus.textContent = "Nombre o PIN incorrecto.";
+      elLoginStatus.className = "small bad";
+      return;
+    }
 
-  if(!name || !pin){
-    showStatus("Completa tu nombre y PIN.", false);
-    return;
-  }
+    // Mostrar resultado arriba, bien claro
+    renderResult(result.giver, result.receiver, DRAW?.createdAt);
+    elLoginStatus.textContent = "Listo ✅";
+    elLoginStatus.className = "small ok";
+  });
 
-  const receiver = revealByNamePin(DRAW, name, pin);
-  if(!receiver){
-    showStatus("Nombre o PIN incorrecto.", false);
-    return;
-  }
-
-  showReceiver(receiver);
-});
-
-init();
+  init();
 </script>
 </body>
 </html>
