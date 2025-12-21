@@ -16,11 +16,15 @@
     .bad{color:#b00020}
     .ok{color:#0a7a2f}
     .big{font-size:28px;font-weight:800}
+    .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace}
+    .muted{opacity:.9}
   </style>
 </head>
 <body>
   <h1>Amigo Secreto</h1>
-  <p class="small">Ingresa con tu <b>link</b> o con tu <b>Nombre + PIN</b>.</p>
+  <p class="small muted">
+    Entra con tu <b>link personal</b> (recomendado) o con tu <b>Nombre + PIN</b>.
+  </p>
 
   <div class="card">
     <h3>Entrar</h3>
@@ -34,10 +38,13 @@
         <input id="pin" placeholder="Ej: 1234" inputmode="numeric" />
       </div>
     </div>
+
     <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
       <button id="check">Ver a quién me tocó</button>
       <span id="status" class="small"></span>
     </div>
+
+    <div class="small" id="loadedInfo" style="margin-top:10px;"></div>
   </div>
 
   <div class="card" id="out" style="display:none">
@@ -47,9 +54,17 @@
   </div>
 
 <script>
+/**
+ * Config:
+ * - Deja el JSON en la misma carpeta que reveal.html
+ * - Nombre de archivo: amigo-secreto-draw.json
+ */
+const DRAW_URL = "./amigo-secreto-draw.json";
+
 function normalizeName(s){
   return (s||"").trim().replace(/\s+/g,' ');
 }
+
 function getTokenFromHash(){
   const hash = (location.hash || "").replace(/^#/,'');
   const params = new URLSearchParams(hash);
@@ -61,29 +76,11 @@ const elPin = document.getElementById('pin');
 const elStatus = document.getElementById('status');
 const elOut = document.getElementById('out');
 const elReceiver = document.getElementById('receiver');
-
-function loadDraw(){
-  const raw = localStorage.getItem("amigoSecreto_draw_v1");
-  if(!raw) return null;
-  try{ return JSON.parse(raw); }catch{ return null; }
-}
+const elLoadedInfo = document.getElementById('loadedInfo');
 
 function show(msg, ok=false){
   elStatus.textContent = msg;
   elStatus.className = "small " + (ok ? "ok" : "bad");
-}
-
-function revealByToken(draw, token){
-  const receiver = draw?.tokenMap?.[token];
-  if(!receiver) return null;
-  return receiver;
-}
-
-function revealByNamePin(draw, name, pin){
-  const info = draw?.byName?.[name];
-  if(!info) return null;
-  if(String(info.pin) !== String(pin)) return null;
-  return info.receiver;
 }
 
 function renderReceiver(receiver){
@@ -91,17 +88,67 @@ function renderReceiver(receiver){
   elOut.style.display = "block";
 }
 
+async function loadDrawFromJson(){
+  const res = await fetch(DRAW_URL, { cache: "no-store" });
+  if(!res.ok){
+    throw new Error(`No pude cargar ${DRAW_URL} (HTTP ${res.status}). ¿Está subido al repo en la misma carpeta que reveal.html?`);
+  }
+  const draw = await res.json();
+  return draw;
+}
+
+function revealByToken(draw, token){
+  const receiver = draw?.tokenMap?.[token];
+  return receiver || null;
+}
+
+function revealByNamePin(draw, name, pin){
+  const info = draw?.byName?.[name];
+  if(!info) return null;
+  if(String(info.pin) !== String(pin)) return null;
+  return info.receiver || null;
+}
+
+let DRAW = null;
+
+async function init(){
+  try{
+    DRAW = await loadDrawFromJson();
+    // Info amigable
+    const createdAt = DRAW?.createdAt ? new Date(DRAW.createdAt).toLocaleString("es-CL") : "(sin fecha)";
+    const n = Array.isArray(DRAW?.participants) ? DRAW.participants.length : "?";
+    elLoadedInfo.innerHTML = `✅ Sorteo cargado (<span class="mono">${n}</span> participantes) · generado: <span class="mono">${createdAt}</span>`;
+    elLoadedInfo.className = "small ok";
+
+    // Auto-reveal si viene token en URL
+    const token = getTokenFromHash();
+    if(token){
+      const receiver = revealByToken(DRAW, token);
+      if(receiver){
+        show("Listo ✅", true);
+        renderReceiver(receiver);
+      }else{
+        show("Token inválido o no corresponde a este sorteo.", false);
+      }
+    }
+  }catch(err){
+    DRAW = null;
+    elLoadedInfo.textContent = "❌ No se pudo cargar el sorteo. " + (err?.message || String(err));
+    elLoadedInfo.className = "small bad";
+    show("No disponible: falta el archivo del sorteo.", false);
+  }
+}
+
 document.getElementById('check').addEventListener('click', () => {
-  const draw = loadDraw();
-  if(!draw){
-    show("No hay sorteo cargado en este navegador. Pídele al admin tu link, o genera el sorteo aquí mismo primero.", false);
+  if(!DRAW){
+    show("No está cargado el sorteo (falta el JSON). Avísale al admin.", false);
     return;
   }
 
-  // 1) si viene token en URL, úsalo
+  // 1) si viene token en URL, úsalo (recomendado)
   const token = getTokenFromHash();
   if(token){
-    const receiver = revealByToken(draw, token);
+    const receiver = revealByToken(DRAW, token);
     if(!receiver){
       show("Token inválido o no corresponde a este sorteo.", false);
       return;
@@ -111,7 +158,7 @@ document.getElementById('check').addEventListener('click', () => {
     return;
   }
 
-  // 2) sino, usar nombre + pin
+  // 2) nombre + pin (alternativa)
   const name = normalizeName(elName.value);
   const pin = (elPin.value||"").trim();
   if(!name || !pin){
@@ -119,7 +166,7 @@ document.getElementById('check').addEventListener('click', () => {
     return;
   }
 
-  const receiver = revealByNamePin(draw, name, pin);
+  const receiver = revealByNamePin(DRAW, name, pin);
   if(!receiver){
     show("Nombre o PIN incorrecto.", false);
     return;
@@ -129,18 +176,7 @@ document.getElementById('check').addEventListener('click', () => {
   renderReceiver(receiver);
 });
 
-// Auto-reveal si hay token y el sorteo está en el mismo origen/navegador
-(function autoTry(){
-  const draw = loadDraw();
-  const token = getTokenFromHash();
-  if(draw && token){
-    const receiver = revealByToken(draw, token);
-    if(receiver){
-      show("Listo ✅", true);
-      renderReceiver(receiver);
-    }
-  }
-})();
+init();
 </script>
 </body>
 </html>
