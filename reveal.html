@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Amigo Secreto · Ver resultado</title>
+  <style>
+    body{font-family:system-ui,-apple-system,Segoe UI,Roboto,Ubuntu;max-width:760px;margin:24px auto;padding:0 16px;line-height:1.35}
+    .card{border:1px solid #ddd;border-radius:12px;padding:14px;margin-top:14px}
+    input,button{font:inherit}
+    input{padding:10px;border-radius:10px;border:1px solid #bbb;width:100%}
+    button{padding:10px 14px;border-radius:10px;border:1px solid #bbb;background:#fff;cursor:pointer}
+    button:hover{background:#f6f6f6}
+    .row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+    .small{font-size:12px;color:#555}
+    .bad{color:#b00020}
+    .ok{color:#0a7a2f}
+    .big{font-size:28px;font-weight:800}
+  </style>
+</head>
+<body>
+  <h1>Amigo Secreto</h1>
+  <p class="small">Ingresa con tu <b>link</b> o con tu <b>Nombre + PIN</b>.</p>
+
+  <div class="card">
+    <h3>Entrar</h3>
+    <div class="row">
+      <div>
+        <label class="small">Tu nombre</label>
+        <input id="name" placeholder="Ej: Sebastián" />
+      </div>
+      <div>
+        <label class="small">PIN (4 dígitos)</label>
+        <input id="pin" placeholder="Ej: 1234" inputmode="numeric" />
+      </div>
+    </div>
+    <div style="margin-top:10px;display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+      <button id="check">Ver a quién me tocó</button>
+      <span id="status" class="small"></span>
+    </div>
+  </div>
+
+  <div class="card" id="out" style="display:none">
+    <div class="small">Tu Amigo Secreto es:</div>
+    <div class="big" id="receiver"></div>
+    <p class="small">No lo cuentes po 😄</p>
+  </div>
+
+<script>
+function normalizeName(s){
+  return (s||"").trim().replace(/\s+/g,' ');
+}
+function getTokenFromHash(){
+  const hash = (location.hash || "").replace(/^#/,'');
+  const params = new URLSearchParams(hash);
+  return params.get("token");
+}
+
+const elName = document.getElementById('name');
+const elPin = document.getElementById('pin');
+const elStatus = document.getElementById('status');
+const elOut = document.getElementById('out');
+const elReceiver = document.getElementById('receiver');
+
+function loadDraw(){
+  const raw = localStorage.getItem("amigoSecreto_draw_v1");
+  if(!raw) return null;
+  try{ return JSON.parse(raw); }catch{ return null; }
+}
+
+function show(msg, ok=false){
+  elStatus.textContent = msg;
+  elStatus.className = "small " + (ok ? "ok" : "bad");
+}
+
+function revealByToken(draw, token){
+  const receiver = draw?.tokenMap?.[token];
+  if(!receiver) return null;
+  return receiver;
+}
+
+function revealByNamePin(draw, name, pin){
+  const info = draw?.byName?.[name];
+  if(!info) return null;
+  if(String(info.pin) !== String(pin)) return null;
+  return info.receiver;
+}
+
+function renderReceiver(receiver){
+  elReceiver.textContent = receiver;
+  elOut.style.display = "block";
+}
+
+document.getElementById('check').addEventListener('click', () => {
+  const draw = loadDraw();
+  if(!draw){
+    show("No hay sorteo cargado en este navegador. Pídele al admin tu link, o genera el sorteo aquí mismo primero.", false);
+    return;
+  }
+
+  // 1) si viene token en URL, úsalo
+  const token = getTokenFromHash();
+  if(token){
+    const receiver = revealByToken(draw, token);
+    if(!receiver){
+      show("Token inválido o no corresponde a este sorteo.", false);
+      return;
+    }
+    show("Listo ✅", true);
+    renderReceiver(receiver);
+    return;
+  }
+
+  // 2) sino, usar nombre + pin
+  const name = normalizeName(elName.value);
+  const pin = (elPin.value||"").trim();
+  if(!name || !pin){
+    show("Completa tu nombre y PIN, o entra con tu link.", false);
+    return;
+  }
+
+  const receiver = revealByNamePin(draw, name, pin);
+  if(!receiver){
+    show("Nombre o PIN incorrecto.", false);
+    return;
+  }
+
+  show("Listo ✅", true);
+  renderReceiver(receiver);
+});
+
+// Auto-reveal si hay token y el sorteo está en el mismo origen/navegador
+(function autoTry(){
+  const draw = loadDraw();
+  const token = getTokenFromHash();
+  if(draw && token){
+    const receiver = revealByToken(draw, token);
+    if(receiver){
+      show("Listo ✅", true);
+      renderReceiver(receiver);
+    }
+  }
+})();
+</script>
+</body>
+</html>
