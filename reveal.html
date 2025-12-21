@@ -22,12 +22,22 @@
 </head>
 <body>
   <h1>Amigo Secreto</h1>
-  <p class="small muted">
-    Entra con tu <b>link personal</b> (recomendado) o con tu <b>Nombre + PIN</b>.
+
+  <p class="small muted" id="hint">
+    Si entraste con tu link personal, esto debería abrirse al tiro.
+    Si no, puedes usar tu <b>Nombre + PIN</b>.
   </p>
 
-  <div class="card">
-    <h3>Entrar</h3>
+  <!-- Resultado -->
+  <div class="card" id="out" style="display:none">
+    <div class="small">Tu Amigo Secreto es:</div>
+    <div class="big" id="receiver"></div>
+    <p class="small">No lo cuentes po 😄</p>
+  </div>
+
+  <!-- Fallback (solo si falla token) -->
+  <div class="card" id="loginCard" style="display:none">
+    <h3>Entrar (plan B)</h3>
     <div class="row">
       <div>
         <label class="small">Tu nombre</label>
@@ -47,59 +57,60 @@
     <div class="small" id="loadedInfo" style="margin-top:10px;"></div>
   </div>
 
-  <div class="card" id="out" style="display:none">
-    <div class="small">Tu Amigo Secreto es:</div>
-    <div class="big" id="receiver"></div>
-    <p class="small">No lo cuentes po 😄</p>
-  </div>
-
 <script>
 /**
  * Config:
- * - Deja el JSON en la misma carpeta que reveal.html
- * - Nombre de archivo: amigo-secreto-draw.json
+ * - Sube este JSON al MISMO directorio que reveal.html
+ * - Nombre: amigo-secreto-draw.json
+ *   (incluye tokenMap y byName) :contentReference[oaicite:1]{index=1}
  */
 const DRAW_URL = "./amigo-secreto-draw.json";
 
 function normalizeName(s){
   return (s||"").trim().replace(/\s+/g,' ');
 }
-
 function getTokenFromHash(){
   const hash = (location.hash || "").replace(/^#/,'');
   const params = new URLSearchParams(hash);
   return params.get("token");
 }
 
+const elReceiver = document.getElementById('receiver');
+const elOut = document.getElementById('out');
+
+const elLogin = document.getElementById('loginCard');
 const elName = document.getElementById('name');
 const elPin = document.getElementById('pin');
 const elStatus = document.getElementById('status');
-const elOut = document.getElementById('out');
-const elReceiver = document.getElementById('receiver');
 const elLoadedInfo = document.getElementById('loadedInfo');
 
-function show(msg, ok=false){
+function showStatus(msg, ok=false){
   elStatus.textContent = msg;
   elStatus.className = "small " + (ok ? "ok" : "bad");
 }
 
-function renderReceiver(receiver){
+function showReceiver(receiver){
   elReceiver.textContent = receiver;
   elOut.style.display = "block";
+  elLogin.style.display = "none";
 }
 
-async function loadDrawFromJson(){
+function showLogin(msg, ok=false){
+  elOut.style.display = "none";
+  elLogin.style.display = "block";
+  if(msg) showStatus(msg, ok);
+}
+
+async function loadDraw(){
   const res = await fetch(DRAW_URL, { cache: "no-store" });
   if(!res.ok){
-    throw new Error(`No pude cargar ${DRAW_URL} (HTTP ${res.status}). ¿Está subido al repo en la misma carpeta que reveal.html?`);
+    throw new Error(`No pude cargar ${DRAW_URL} (HTTP ${res.status}). ¿Está subido junto a reveal.html?`);
   }
-  const draw = await res.json();
-  return draw;
+  return await res.json();
 }
 
 function revealByToken(draw, token){
-  const receiver = draw?.tokenMap?.[token];
-  return receiver || null;
+  return draw?.tokenMap?.[token] || null;
 }
 
 function revealByNamePin(draw, name, pin){
@@ -113,67 +124,61 @@ let DRAW = null;
 
 async function init(){
   try{
-    DRAW = await loadDrawFromJson();
-    // Info amigable
+    DRAW = await loadDraw();
+
+    // info para fallback (plan B)
     const createdAt = DRAW?.createdAt ? new Date(DRAW.createdAt).toLocaleString("es-CL") : "(sin fecha)";
     const n = Array.isArray(DRAW?.participants) ? DRAW.participants.length : "?";
-    elLoadedInfo.innerHTML = `✅ Sorteo cargado (<span class="mono">${n}</span> participantes) · generado: <span class="mono">${createdAt}</span>`;
+    elLoadedInfo.innerHTML =
+      `✅ Sorteo cargado (<span class="mono">${n}</span> participantes) · generado: <span class="mono">${createdAt}</span>`;
     elLoadedInfo.className = "small ok";
 
-    // Auto-reveal si viene token en URL
+    // Intento automático por token (cero fricción)
     const token = getTokenFromHash();
     if(token){
       const receiver = revealByToken(DRAW, token);
       if(receiver){
-        show("Listo ✅", true);
-        renderReceiver(receiver);
-      }else{
-        show("Token inválido o no corresponde a este sorteo.", false);
+        showReceiver(receiver);
+        return; // listo, no mostramos formulario
       }
+      // token venía pero no calzó
+      showLogin("Este link no parece válido (token desconocido). Prueba con Nombre + PIN.", false);
+      return;
     }
+
+    // Si no hay token, mostramos el plan B directamente
+    showLogin("No venía token en el link. Entra con Nombre + PIN.", false);
   }catch(err){
     DRAW = null;
-    elLoadedInfo.textContent = "❌ No se pudo cargar el sorteo. " + (err?.message || String(err));
+    // Si no carga JSON, mostramos login igual, pero avisando que no se puede validar
+    // (sin JSON, tampoco podremos revelar realmente)
+    showLogin("No se pudo cargar el sorteo (JSON faltante). Avísale al admin.", false);
+    elLoadedInfo.textContent = "❌ " + (err?.message || String(err));
     elLoadedInfo.className = "small bad";
-    show("No disponible: falta el archivo del sorteo.", false);
   }
 }
 
 document.getElementById('check').addEventListener('click', () => {
   if(!DRAW){
-    show("No está cargado el sorteo (falta el JSON). Avísale al admin.", false);
+    showStatus("No está cargado el sorteo (falta el JSON). Avísale al admin.", false);
     return;
   }
 
-  // 1) si viene token en URL, úsalo (recomendado)
-  const token = getTokenFromHash();
-  if(token){
-    const receiver = revealByToken(DRAW, token);
-    if(!receiver){
-      show("Token inválido o no corresponde a este sorteo.", false);
-      return;
-    }
-    show("Listo ✅", true);
-    renderReceiver(receiver);
-    return;
-  }
-
-  // 2) nombre + pin (alternativa)
   const name = normalizeName(elName.value);
   const pin = (elPin.value||"").trim();
+
   if(!name || !pin){
-    show("Completa tu nombre y PIN, o entra con tu link.", false);
+    showStatus("Completa tu nombre y PIN.", false);
     return;
   }
 
   const receiver = revealByNamePin(DRAW, name, pin);
   if(!receiver){
-    show("Nombre o PIN incorrecto.", false);
+    showStatus("Nombre o PIN incorrecto.", false);
     return;
   }
 
-  show("Listo ✅", true);
-  renderReceiver(receiver);
+  showReceiver(receiver);
 });
 
 init();
