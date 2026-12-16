@@ -1,7 +1,7 @@
 'use client';
 import { useCallback, useEffect, useState } from 'react';
 import GroupForm from '@/components/GroupForm';
-import { api, clp, copy, hashToken, prettyDate, when } from '@/components/client';
+import { api, clp, copy, encodeTemplate, hashToken, prettyDate, when } from '@/components/client';
 
 const SAVED = 'amigosecreto:admin';
 
@@ -136,6 +136,7 @@ export default function Admin() {
             key={JSON.stringify(g) + data.names}
             initial={{ ...g, names: data.names }}
             lockList={!!g.drawn_at}
+            avoidFrom={g.avoid_from}
             busy={busy}
             submitLabel="Guardar cambios"
             onSubmit={(f) => act({ action: 'update', ...f }, 'Cambios guardados ✅')}
@@ -198,6 +199,22 @@ export default function Admin() {
             <h3>Más opciones</h3>
             <div className="row">
               <button onClick={() => setEditing(true)}>✏️ Editar datos del evento</button>
+              <a
+                className="btn"
+                href={`/#plantilla=${encodeTemplate({
+                  name: g.name.replace(/\b(20\d\d)\b/, (y) => String(Number(y) + 1)),
+                  budget: g.budget ?? '',
+                  place: g.place || '',
+                  note: g.note || '',
+                  names: data.names,
+                  rules: g.rules,
+                  single_cycle: g.single_cycle,
+                  prev: token,
+                  prevName: g.name,
+                })}`}
+              >
+                🔁 Repetir este grupo (otro año)
+              </a>
               <button onClick={async () => setMsg((await copy(adminUrl)) ? 'Link de administración copiado ✅' : adminUrl)}>📋 Copiar link de admin</button>
               <button
                 disabled={busy}

@@ -1,10 +1,10 @@
 'use client';
 import { useState } from 'react';
 
-export const emptyGroup = { name: '', budget: '', event_date: '', place: '', note: '', names: '', rules: '', single_cycle: false };
+export const emptyGroup = { name: '', budget: '', event_date: '', place: '', note: '', names: '', rules: '', single_cycle: false, avoid_repeat: true };
 
 /** Formulario del grupo. lockList: el sorteo ya está hecho (no se editan participantes ni reglas). */
-export default function GroupForm({ initial = emptyGroup, lockList = false, submitLabel, busy, onSubmit }) {
+export default function GroupForm({ initial = emptyGroup, lockList = false, prevName = null, avoidFrom = null, submitLabel, busy, onSubmit }) {
   const [f, setF] = useState({ ...emptyGroup, ...initial, budget: initial.budget ?? '' });
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === 'checkbox' ? e.target.checked : e.target.value });
   const count = f.names.split('\n').filter((s) => s.trim()).length;
@@ -72,6 +72,16 @@ export default function GroupForm({ initial = emptyGroup, lockList = false, subm
               Una sola cadena <span className="hint">— todos en un círculo (A→B→C→…→A), sin grupitos que se regalan entre sí.</span>
             </span>
           </label>
+          {prevName && (
+            <label className="check">
+              <input type="checkbox" checked={f.avoid_repeat} onChange={set('avoid_repeat')} />
+              <span>
+                No repetir el sorteo de «{prevName}»{' '}
+                <span className="hint">— a nadie le vuelve a tocar la misma persona. El servidor lo revisa sin mostrarte ese sorteo.</span>
+              </span>
+            </label>
+          )}
+          {avoidFrom && <p className="tiny muted" style={{ margin: 0 }}>🔁 Este grupo evita repetir el sorteo de «{avoidFrom}».</p>}
         </div>
       )}
 

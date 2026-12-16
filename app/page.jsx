@@ -1,23 +1,28 @@
 'use client';
 import { useEffect, useState } from 'react';
-import GroupForm from '@/components/GroupForm';
-import { api } from '@/components/client';
+import GroupForm, { emptyGroup } from '@/components/GroupForm';
+import { api, decodeTemplate } from '@/components/client';
 
 export default function Home() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [mine, setMine] = useState([]);
+  const [tpl, setTpl] = useState(null);
+
   useEffect(() => {
     try {
       setMine(JSON.parse(localStorage.getItem('amigosecreto:admin') || '[]'));
     } catch {}
+    // /#plantilla=… → formulario prellenado (participantes, reglas, datos del evento)
+    const m = /plantilla=([A-Za-z0-9_-]+)/.exec(location.hash);
+    if (m) setTpl(decodeTemplate(m[1]));
   }, []);
 
   async function create(f) {
     setBusy(true);
     setError('');
     try {
-      const { adminToken } = await api('/api/groups', { method: 'POST', body: f });
+      const { adminToken } = await api('/api/groups', { method: 'POST', body: { ...f, prev: tpl?.prev || null } });
       location.href = `/admin?nuevo=1#${adminToken}`;
     } catch (e) {
       setError(e.message);
@@ -44,8 +49,20 @@ export default function Home() {
           </div>
         </div>
       )}
+      {tpl && (
+        <p className="alert ok">
+          ✨ Participantes y reglas ya cargados{tpl.prevName ? ` desde «${tpl.prevName}»` : ''}. Revisa, ajusta y crea el grupo.
+        </p>
+      )}
       {error && <p className="alert err">{error}</p>}
-      <GroupForm submitLabel="Crear grupo" busy={busy} onSubmit={create} />
+      <GroupForm
+        key={tpl ? 'tpl' : 'blank'}
+        initial={{ ...emptyGroup, ...(tpl || {}) }}
+        prevName={tpl?.prev ? tpl.prevName : null}
+        submitLabel="Crear grupo"
+        busy={busy}
+        onSubmit={create}
+      />
     </main>
   );
 }
